@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import platform
+import re
 import subprocess
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -52,6 +53,7 @@ BROWSER_APP_NAMES = {
 
 class LoginMethod(StringEnum):
     BROWSER_IMPORT = "browser-import"
+    MANUAL_TOKEN = "manual-token"
     WEBVIEW = "webview"
 
 
@@ -285,6 +287,47 @@ class AuthManager:
             '未找到 "media-user-token"。请确认当前浏览器里已经登录 Apple Music。'
         )
 
+    @staticmethod
+    def _normalize_manual_token(raw_token: str) -> str:
+        candidate = str(raw_token or "").strip()
+        if not candidate:
+            raise ValueError("请先粘贴 media-user-token。")
+
+        match = re.search(r"media-user-token\s*[=:]\s*['\"]?([^\s;,'\"]+)", candidate, re.IGNORECASE)
+        if match:
+            candidate = match.group(1).strip()
+        elif "\tmedia-user-token\t" in candidate:
+            candidate = candidate.rsplit("\t", 1)[-1].strip()
+        else:
+            candidate = candidate.strip().strip("'").strip('"')
+
+        if not candidate:
+            raise ValueError("请先粘贴有效的 media-user-token。")
+        return candidate
+
+    @staticmethod
+    def _normalize_browser_import_error(browser: BrowserType, exc: Exception) -> Exception:
+        if platform.system() != "Windows":
+            return exc
+
+        message = str(exc or "").strip()
+        browser_name = BROWSER_APP_NAMES.get(browser, browser.value)
+        exc_name = exc.__class__.__name__
+
+        if exc_name == "RequiresAdminError":
+            return RuntimeError(
+                f"{browser_name} 当前正在占用 cookies 数据库，Windows 下无法直接读取。"
+                f"请先完全退出 {browser_name} 后重试，或改用“手动导入 token”。"
+            )
+
+        if "Unable to get key for cookie decryption" in message or "Failed to decrypt the cipher text with DPAPI" in message:
+            return RuntimeError(
+                f"{browser_name} 当前启用了新的 Windows 浏览器 cookie 加密，无法直接导入登录态。"
+                "请改用“手动导入 token”，或切换到 Firefox。"
+            )
+
+        return exc
+
     def _load_browser_cookies(self, browser: BrowserType) -> CookieJar:
         try:
             import browser_cookie3  # type: ignore
@@ -307,8 +350,14 @@ class AuthManager:
         language: str = "zh-CN",
     ) -> SessionStatus:
         logger.info("Importing Apple Music session from %s", browser.value)
-        cookie_jar = self._load_browser_cookies(browser)
-        token = self._extract_token_from_cookie_jar(cookie_jar)
+        try:
+            cookie_jar = self._load_browser_cookies(browser)
+            token = self._extract_token_from_cookie_jar(cookie_jar)
+        except Exception as exc:
+            normalized = self._normalize_browser_import_error(browser, exc)
+            if normalized is exc:
+                raise
+            raise normalized from exc
         verified = asyncio.run(self._verify_token(token, language=language))
         status = self._store_verified_session(
             token=token,
@@ -317,6 +366,23 @@ class AuthManager:
             browser=browser,
         )
         logger.info("Imported session from %s for storefront %s", browser.value, status.storefront)
+        return status
+
+    def import_from_token(
+        self,
+        token: str,
+        language: str = "zh-CN",
+    ) -> SessionStatus:
+        normalized_token = self._normalize_manual_token(token)
+        logger.info("Importing Apple Music session from manually provided token")
+        verified = asyncio.run(self._verify_token(normalized_token, language=language))
+        status = self._store_verified_session(
+            token=normalized_token,
+            verified=verified,
+            login_method=LoginMethod.MANUAL_TOKEN,
+            browser=None,
+        )
+        logger.info("Imported session from manual token for storefront %s", status.storefront)
         return status
 
     def _open_apple_music_login_in_browser(self, browser: BrowserType) -> None:

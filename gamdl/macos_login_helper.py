@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tempfile
@@ -126,7 +126,7 @@ def build_login_helper_command(
     output_path: Path | None = None,
 ) -> list[str]:
     if getattr(sys, "frozen", False):
-        app_bundle = Path(sys.executable).resolve().parents[2]
+        app_bundle = PurePosixPath(sys.executable).parents[2]
         helper_app = app_bundle / "Contents" / "Helpers" / "Apple Music Login Helper.app"
         command = ["open", "-n", "-W", "-a", str(helper_app), "--args"]
     else:

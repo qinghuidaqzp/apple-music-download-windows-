@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mutagen.flac import FLAC
 from mutagen.id3 import ID3
@@ -10,9 +11,62 @@ from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover
 
 from gamdl.app import ConversionJobSpec, ConversionService
+from gamdl.app.executables import ExecutableResolution
 
 
 FFMPEG_COMMAND = shutil.which("ffmpeg")
+
+
+class ConversionServiceEncoderSelectionTests(unittest.TestCase):
+    @staticmethod
+    def _ffmpeg_resolution() -> ExecutableResolution:
+        return ExecutableResolution(name="ffmpeg", path="C:/tools/ffmpeg.exe", source="bundled")
+
+    @patch("gamdl.app.conversion.resolve_executable")
+    @patch("gamdl.app.conversion.subprocess.run")
+    def test_select_mp3_encoder_prefers_libmp3lame(self, mock_run, mock_resolve):
+        mock_resolve.return_value = self._ffmpeg_resolution()
+        mock_run.return_value = subprocess.CompletedProcess(
+            args=["ffmpeg", "-encoders"],
+            returncode=0,
+            stdout="Encoders:\n A....D mp3_mf MP3 via MediaFoundation\n A....D libmp3lame MP3 (MPEG audio layer 3)\n",
+            stderr="",
+        )
+
+        service = ConversionService()
+
+        self.assertEqual(service._select_mp3_encoder(), ("libmp3lame", ["-q:a", "0"]))
+
+    @patch("gamdl.app.conversion.resolve_executable")
+    @patch("gamdl.app.conversion.subprocess.run")
+    def test_select_mp3_encoder_falls_back_to_mediafoundation(self, mock_run, mock_resolve):
+        mock_resolve.return_value = self._ffmpeg_resolution()
+        mock_run.return_value = subprocess.CompletedProcess(
+            args=["ffmpeg", "-encoders"],
+            returncode=0,
+            stdout="Encoders:\n A....D flac FLAC (Free Lossless Audio Codec)\n A....D mp3_mf MP3 via MediaFoundation\n",
+            stderr="",
+        )
+
+        service = ConversionService()
+
+        self.assertEqual(service._select_mp3_encoder(), ("mp3_mf", ["-b:a", "320k"]))
+
+    @patch("gamdl.app.conversion.resolve_executable")
+    @patch("gamdl.app.conversion.subprocess.run")
+    def test_select_mp3_encoder_raises_when_no_supported_encoder_exists(self, mock_run, mock_resolve):
+        mock_resolve.return_value = self._ffmpeg_resolution()
+        mock_run.return_value = subprocess.CompletedProcess(
+            args=["ffmpeg", "-encoders"],
+            returncode=0,
+            stdout="Encoders:\n A....D flac FLAC (Free Lossless Audio Codec)\n A....D alac ALAC (Apple Lossless Audio Codec)\n",
+            stderr="",
+        )
+
+        service = ConversionService()
+
+        with self.assertRaisesRegex(RuntimeError, "MP3 编码器"):
+            service._select_mp3_encoder()
 
 
 @unittest.skipUnless(FFMPEG_COMMAND, "ffmpeg is required for conversion integration tests")

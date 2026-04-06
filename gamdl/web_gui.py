@@ -791,6 +791,22 @@ class WebGuiHandler(BaseHTTPRequestHandler):
             self._send_json({"session": session.__dict__})
             return
 
+        if route_path == "/api/auth/import-token":
+            try:
+                session = self.server.auth_manager.import_from_token(
+                    str(payload.get("token") or ""),
+                    language="zh-CN",
+                )
+            except Exception as exc:
+                category = _classify_error(exc)
+                self._send_json(
+                    {"error": add_network_guidance(str(exc), category), "category": category},
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+            self._send_json({"session": session.__dict__})
+            return
+
         if route_path == "/api/auth/login-webview":
             browser_name = payload.get("browser", BrowserType.CHROME.value)
             if browser_name not in SUPPORTED_BROWSER_IMPORTS:
@@ -2691,6 +2707,14 @@ INDEX_HTML = """<!doctype html>
               </select>
               <button class="btn" id="setup-browser-import-btn">导入浏览器登录态</button>
             </div>
+            <div class="field">
+              <label for="setup-token-input">手动导入 Token</label>
+              <textarea id="setup-token-input" rows="3" placeholder="粘贴 media-user-token，或直接粘贴包含 media-user-token=... 的 Cookie 文本"></textarea>
+              <div class="inline">
+                <button class="btn" id="setup-token-import-btn">导入 Token</button>
+                <span class="muted">如果 Windows 下 Edge / Chrome 导入失败，可在浏览器按 F12，打开 Application / Cookies，复制 `media-user-token` 后粘贴到这里。</span>
+              </div>
+            </div>
             <div class="setup-status" id="setup-login-status">未检测到可用会话。</div>
           </div>
           <div class="setup-complete">
@@ -2836,6 +2860,14 @@ INDEX_HTML = """<!doctype html>
                   </select>
                   <button class="btn" id="browser-import-btn">导入浏览器登录态</button>
                 </div>
+                <div class="field">
+                  <label for="manual-token-input">手动导入 Token</label>
+                  <textarea id="manual-token-input" rows="3" placeholder="粘贴 media-user-token，或直接粘贴包含 media-user-token=... 的 Cookie 文本"></textarea>
+                  <div class="inline">
+                    <button class="btn" id="manual-token-import-btn">导入 Token</button>
+                    <span class="muted">如果 Windows 下 Edge / Chrome 导入失败，可在浏览器按 F12，打开 Application / Cookies，复制 `media-user-token` 后粘贴到这里。</span>
+                  </div>
+                </div>
               </div>
             </article>
 
@@ -2945,7 +2977,7 @@ INDEX_HTML = """<!doctype html>
             <button class="btn primary" id="submit-convert-btn">加入转换队列</button>
           </div>
           <div class="card-body grid">
-            <p class="lead" id="convert-copy">使用 ffmpeg 转换本地文件。</p>
+            <p class="lead" id="convert-copy">使用 ffmpeg 转换本地文件。AAC 转成 FLAC 只会变成无损格式文件，不会恢复成真正无损；真无损请直接下载 ALAC。</p>
             <div class="grid two">
               <div class="field">
                 <label for="convert-input-mode">输入路径类型</label>
@@ -2957,8 +2989,8 @@ INDEX_HTML = """<!doctype html>
               <div class="field">
                 <label for="convert-target-format">输出格式</label>
                 <select id="convert-target-format">
-                  <option value="flac">FLAC（无损）</option>
-                  <option value="mp3">MP3（高质量有损）</option>
+                  <option value="flac">FLAC（无损格式，不会把 AAC 变成真无损）</option>
+                  <option value="mp3">MP3（高兼容有损）</option>
                 </select>
               </div>
             </div>
@@ -3464,6 +3496,7 @@ docker stop wrapper-latest-10022</pre>
       const method = String(session?.login_method || '').trim();
       if (method === 'webview') return '浏览器辅助登录';
       if (method === 'browser-import') return '浏览器导入';
+      if (method === 'manual-token') return '手动 token 导入';
       if (method === 'saved-session') return '本地会话';
       return method || '未知方式';
     }
@@ -3935,7 +3968,7 @@ docker stop wrapper-latest-10022</pre>
       refreshJobs();
     }
 
-    function renderSettings(settings, wrapperStatus = null, runtime = null) {
+    function renderSettings(settings, wrapperStatus = null, runtime = undefined) {
       state.settings = settings;
       closeOpenWithMenus();
       document.getElementById('output-path').value = settings.output_path || '';
@@ -3969,7 +4002,8 @@ docker stop wrapper-latest-10022</pre>
         document.getElementById('convert-output-path').value = settings.output_path || '';
       }
       syncDownloadWorkspace();
-      renderRuntime(runtime);
+      const nextRuntime = runtime ?? state.runtime;
+      renderRuntime(nextRuntime);
       renderWrapperStatus(wrapperStatus);
       syncArtistDownloadOptions(state.preview || []);
       syncSetupOverlay();
@@ -4417,6 +4451,26 @@ docker stop wrapper-latest-10022</pre>
       showToast(`已从 ${browser} 导入登录状态`);
     }
 
+    async function importFromTokenField(inputId) {
+      const tokenInput = document.getElementById(inputId);
+      const token = tokenInput.value.trim();
+      if (!token) {
+        throw new Error('请先粘贴 media-user-token');
+      }
+      const data = await api('/api/auth/import-token', {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      });
+      renderSession(data.session);
+      tokenInput.value = '';
+      return data;
+    }
+
+    async function importFromManualToken() {
+      await importFromTokenField('manual-token-input');
+      showToast('已手动导入 Apple Music 登录态');
+    }
+
     async function setupLoginWithWebview() {
       const browser = document.getElementById('setup-browser-select').value;
       const data = await api('/api/auth/login-webview', {
@@ -4440,6 +4494,11 @@ docker stop wrapper-latest-10022</pre>
       renderSession(data.session);
       document.getElementById('browser-select').value = browser;
       showToast(`已从 ${browser} 导入登录状态`);
+    }
+
+    async function setupImportFromManualToken() {
+      await importFromTokenField('setup-token-input');
+      showToast('已手动导入 Apple Music 登录态');
     }
 
     async function logout() {
@@ -4497,8 +4556,10 @@ docker stop wrapper-latest-10022</pre>
       document.getElementById('network-mode').addEventListener('change', syncNetworkModeControls);
       document.getElementById('login-webview-btn').addEventListener('click', () => runAction(loginWithWebview));
       document.getElementById('browser-import-btn').addEventListener('click', () => runAction(importFromBrowser));
+      document.getElementById('manual-token-import-btn').addEventListener('click', () => runAction(importFromManualToken));
       document.getElementById('setup-login-webview-btn').addEventListener('click', () => runAction(setupLoginWithWebview));
       document.getElementById('setup-browser-import-btn').addEventListener('click', () => runAction(setupImportFromBrowser));
+      document.getElementById('setup-token-import-btn').addEventListener('click', () => runAction(setupImportFromManualToken));
       document.getElementById('setup-select-output-btn').addEventListener('click', () => runAction(() => chooseOutputFolder('setup-output-path')));
       document.getElementById('complete-setup-btn').addEventListener('click', () => runAction(completeSetup));
       document.getElementById('logout-btn').addEventListener('click', () => runAction(logout));

@@ -5,9 +5,11 @@ datas = [('README.md', '.')]
 binaries = []
 hiddenimports = []
 
-bundled_ffmpeg = Path('assets/windows/ffmpeg.exe')
-if bundled_ffmpeg.exists():
-    binaries.append((str(bundled_ffmpeg), 'bin'))
+windows_asset_dir = Path('assets/windows')
+if windows_asset_dir.exists():
+    for asset in sorted(windows_asset_dir.iterdir()):
+        if asset.is_file() and asset.suffix.lower() in {'.exe', '.dll'}:
+            binaries.append((str(asset), 'bin'))
 
 
 a = Analysis(

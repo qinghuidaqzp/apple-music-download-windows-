@@ -7,6 +7,11 @@ import socket
 import threading
 import webbrowser
 
+try:
+    import webview  # type: ignore
+except ImportError:  # pragma: no cover - exercised in fallback path
+    webview = None
+
 from gamdl.app import (
     AppLogStore,
     AppPaths,
@@ -30,6 +35,51 @@ def _pick_available_port(host: str, preferred_port: int) -> int:
     with socket.socket(family, socket.SOCK_STREAM) as probe:
         probe.bind((host, 0))
         return int(probe.getsockname()[1])
+
+
+def _run_tkinter_picker(callback, failure_message: str) -> str | None:
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except ImportError as exc:
+        raise RuntimeError("缺少 tkinter，无法打开 Windows 文件选择器。") from exc
+
+    root = tk.Tk()
+    root.withdraw()
+    with suppress(Exception):
+        root.attributes("-topmost", True)
+    with suppress(Exception):
+        root.update()
+    try:
+        selected = callback(filedialog)
+    except Exception as exc:  # pragma: no cover - depends on local GUI runtime
+        raise RuntimeError(failure_message) from exc
+    finally:
+        with suppress(Exception):
+            root.destroy()
+    selected_text = str(selected or "").strip()
+    return selected_text or None
+
+
+def _select_folder() -> str | None:
+    return _run_tkinter_picker(
+        lambda filedialog: filedialog.askdirectory(title="选择下载目录"),
+        "无法打开文件夹选择器。",
+    )
+
+
+def _select_input_folder() -> str | None:
+    return _run_tkinter_picker(
+        lambda filedialog: filedialog.askdirectory(title="选择输入目录"),
+        "无法打开输入目录选择器。",
+    )
+
+
+def _select_file() -> str | None:
+    return _run_tkinter_picker(
+        lambda filedialog: filedialog.askopenfilename(title="选择输入文件"),
+        "无法打开文件选择器。",
+    )
 
 
 class WindowsLauncher:
@@ -127,9 +177,9 @@ def main() -> None:
         selected_port,
         paths=paths,
         log_store=log_store,
-        folder_picker=None,
-        file_picker=None,
-        input_folder_picker=None,
+        folder_picker=_select_folder,
+        file_picker=_select_file,
+        input_folder_picker=_select_input_folder,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -146,10 +196,22 @@ def main() -> None:
         server.server_close()
 
     url = server.local_url(args.host)
-    launcher = WindowsLauncher(url, shutdown, public_origin=server.public_origin(args.host))
 
     try:
-        launcher.run()
+        if webview is not None:
+            webview.create_window(
+                "Apple Music Downloader",
+                url=url,
+                width=1480,
+                height=980,
+                min_size=(1180, 760),
+                text_select=True,
+                background_color="#f6f4ef",
+            )
+            webview.start(debug=False, http_server=False)
+        else:
+            launcher = WindowsLauncher(url, shutdown, public_origin=server.public_origin(args.host))
+            launcher.run()
     finally:
         shutdown()
         thread.join(timeout=2)

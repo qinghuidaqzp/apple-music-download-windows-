@@ -45,6 +45,16 @@ class AppSettingsOutputPathTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "没有写权限"):
                 self.store.validate_output_path(str(target))
 
+    @patch("gamdl.app.paths.platform.system", return_value="Windows")
+    @patch("gamdl.app.paths.os.getenv", return_value=r"C:\Users\tester\AppData\Local")
+    def test_app_support_dir_uses_localappdata_on_windows(self, _getenv, _system):
+        paths = AppPaths(app_name="GamdlTest")
+
+        self.assertEqual(
+            paths.app_support_dir,
+            Path(r"C:\Users\tester\AppData\Local") / "GamdlTest",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import socket
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,23 @@ from gamdl.app.wrapper_manager import (
 
 
 class WrapperManagerTests(unittest.TestCase):
+    @staticmethod
+    def _create_fake_docker(tempdir: str) -> Path:
+        if os.name == "nt":
+            fake_docker = Path(tempdir) / "docker.cmd"
+            fake_docker.write_text(
+                "@echo off\r\n"
+                "ping -n 4 127.0.0.1 >nul\r\n"
+                "exit /b 0\r\n",
+                encoding="utf-8",
+            )
+            return fake_docker
+
+        fake_docker = Path(tempdir) / "docker"
+        fake_docker.write_text("#!/bin/sh\nsleep 3\nexit 0\n", encoding="utf-8")
+        fake_docker.chmod(0o755)
+        return fake_docker
+
     def test_prioritize_wrapper_candidates_prefers_exact_port(self):
         candidates = prioritize_wrapper_candidates(
             ["wrapper-latest-10020", "wrapper-latest-10022"],
@@ -61,9 +79,7 @@ class WrapperManagerTests(unittest.TestCase):
 
     def test_docker_available_tolerates_slightly_slow_docker_cli(self):
         with tempfile.TemporaryDirectory() as tempdir:
-            fake_docker = Path(tempdir) / "docker"
-            fake_docker.write_text("#!/bin/sh\nsleep 3\nexit 0\n", encoding="utf-8")
-            fake_docker.chmod(0o755)
+            fake_docker = self._create_fake_docker(tempdir)
 
             manager = WrapperManager(docker_bin=str(fake_docker))
 
@@ -71,9 +87,7 @@ class WrapperManagerTests(unittest.TestCase):
 
     def test_start_container_tolerates_slightly_slow_docker_cli(self):
         with tempfile.TemporaryDirectory() as tempdir:
-            fake_docker = Path(tempdir) / "docker"
-            fake_docker.write_text("#!/bin/sh\nsleep 3\nexit 0\n", encoding="utf-8")
-            fake_docker.chmod(0o755)
+            fake_docker = self._create_fake_docker(tempdir)
 
             manager = WrapperManager(docker_bin=str(fake_docker))
 

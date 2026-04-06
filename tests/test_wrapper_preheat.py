@@ -59,8 +59,10 @@ class WrapperPreheatTests(unittest.TestCase):
         server.server_address = ("127.0.0.1", 8765)
         wrapper = MagicMock()
         args = types.SimpleNamespace(host="127.0.0.1", port=8765)
-        launcher = MagicMock()
-        launcher.run.return_value = None
+        webview = types.SimpleNamespace(
+            create_window=MagicMock(return_value=object()),
+            start=MagicMock(),
+        )
 
         with (
             patch("gamdl.windows_app.platform.system", return_value="Windows"),
@@ -73,7 +75,7 @@ class WrapperPreheatTests(unittest.TestCase):
             patch("gamdl.windows_app._pick_available_port", return_value=8765),
             patch("gamdl.windows_app.create_server", return_value=server),
             patch("gamdl.windows_app.threading.Thread", return_value=MagicMock()),
-            patch("gamdl.windows_app.WindowsLauncher", return_value=launcher),
+            patch("gamdl.windows_app.webview", webview),
         ):
             main()
 

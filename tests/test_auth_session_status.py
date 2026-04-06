@@ -221,6 +221,35 @@ class AuthSessionStatusTests(unittest.TestCase):
             with self.assertRaisesRegex(TokenPersistenceError, KEYRING_UNAVAILABLE_MESSAGE):
                 self.manager.import_from_browser(browser=BrowserType.CHROME)
 
+    def test_import_from_token_verifies_and_persists_session(self):
+        with patch.object(
+            self.manager,
+            "_verify_token",
+            return_value=SessionStatus(connected=True, storefront="jp", language="ja-JP"),
+        ):
+            status = self.manager.import_from_token("media-user-token=test-token")
+
+        self.assertTrue(status.connected)
+        self.assertEqual(status.login_method, LoginMethod.MANUAL_TOKEN.value)
+        self.assertEqual(status.storefront, "jp")
+        self.assertEqual(
+            self.keyring_values[("gamdl.desktop", "media-user-token")],
+            "test-token",
+        )
+
+    @patch("gamdl.app.auth.platform.system", return_value="Windows")
+    def test_import_from_browser_rewrites_windows_cookie_lock_error(self, _mock_system):
+        class RequiresAdminError(RuntimeError):
+            pass
+
+        with patch.object(
+            self.manager,
+            "_load_browser_cookies",
+            side_effect=RequiresAdminError("This operation requires admin. Please run as admin."),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "完全退出 Google Chrome 后重试"):
+                self.manager.import_from_browser(browser=BrowserType.CHROME)
+
 
 if __name__ == "__main__":
     unittest.main()

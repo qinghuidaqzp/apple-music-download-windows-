@@ -57,6 +57,17 @@ class FakeAuthManager:
         )
         return self.session
 
+    def import_from_token(self, token: str, language: str = "zh-CN"):
+        self.session = SessionStatus(
+            connected=True,
+            login_method="manual-token",
+            browser=None,
+            storefront="us",
+            language=language,
+            active_subscription=True,
+        )
+        return self.session
+
     def login_with_webview(self, browser=None, language: str = "zh-CN"):
         self.session = SessionStatus(
             connected=True,
@@ -298,6 +309,12 @@ class WebGuiHelpersTests(unittest.TestCase):
         self.assertIn('id="logs-folder-path"', INDEX_HTML)
         self.assertIn('for="setup-browser-select"', INDEX_HTML)
         self.assertIn('for="browser-select"', INDEX_HTML)
+        self.assertIn('id="setup-token-input"', INDEX_HTML)
+        self.assertIn('id="manual-token-input"', INDEX_HTML)
+        self.assertIn('id="setup-token-import-btn"', INDEX_HTML)
+        self.assertIn('id="manual-token-import-btn"', INDEX_HTML)
+        self.assertIn("function importFromTokenField(inputId)", INDEX_HTML)
+        self.assertIn("/api/auth/import-token", INDEX_HTML)
         self.assertIn('aria-label="首次设置登录浏览器"', INDEX_HTML)
         self.assertIn('aria-label="账号页登录浏览器"', INDEX_HTML)
         self.assertIn("sr-only", INDEX_HTML)
@@ -323,7 +340,9 @@ class WebGuiHelpersTests(unittest.TestCase):
         self.assertIn('id="wrapper-action-copy"', INDEX_HTML)
         self.assertIn("function startWrapper()", INDEX_HTML)
         self.assertIn("/api/wrapper/start", INDEX_HTML)
-        self.assertIn("使用 ffmpeg 转换本地文件。", INDEX_HTML)
+        self.assertIn("使用 ffmpeg 转换本地文件。AAC 转成 FLAC 只会变成无损格式文件，不会恢复成真正无损；真无损请直接下载 ALAC。", INDEX_HTML)
+        self.assertIn("FLAC（无损格式，不会把 AAC 变成真无损）", INDEX_HTML)
+        self.assertIn("MP3（高兼容有损）", INDEX_HTML)
         self.assertIn("if (shouldPreserveOpenMenu && state.openWithMenuJobId)", INDEX_HTML)
         self.assertIn("refreshJobs({ preserveOpenMenu: true })", INDEX_HTML)
         self.assertIn("position: fixed;", INDEX_HTML)
@@ -349,6 +368,7 @@ class WebGuiHelpersTests(unittest.TestCase):
         self.assertIn("openWithOptionsCache: {}", INDEX_HTML)
         self.assertIn("function getCachedOpenWithOptions(jobId)", INDEX_HTML)
         self.assertIn("function cacheOpenWithOptions(jobId, latestMediaPath, data)", INDEX_HTML)
+        self.assertIn("const nextRuntime = runtime ?? state.runtime;", INDEX_HTML)
         self.assertIn("anchor.classList.toggle('loading', loading)", INDEX_HTML)
         self.assertIn("const requestId = ++state.openWithMenuRequestId;", INDEX_HTML)
         self.assertIn("menu.hidden = true;", INDEX_HTML)
@@ -910,6 +930,13 @@ class WebGuiApiTests(unittest.TestCase):
 
         self.assertEqual(status, 400)
         self.assertEqual(data["error"], "当前已关闭浏览器导入功能。请先在设置中重新开启。")
+
+    def test_auth_import_token_updates_session(self):
+        data = self._post_json("/api/auth/import-token", {"token": "media-user-token=test-token"})
+
+        self.assertTrue(data["session"]["connected"])
+        self.assertEqual(data["session"]["login_method"], "manual-token")
+        self.assertIsNone(data["session"]["browser"])
 
     def test_diagnostics_export_creates_zip(self):
         data = self._post_json("/api/diagnostics/export", {})

@@ -43,6 +43,11 @@ AUDIO_EXTENSIONS = {
     ".wma",
 }
 MP3_SUPPORTED_SAMPLE_RATES = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000}
+FFMPEG_ENCODER_FLAG_CHARS = set("VASFXBD.")
+MP3_ENCODER_OPTIONS = {
+    "libmp3lame": ["-q:a", "0"],
+    "mp3_mf": ["-b:a", "320k"],
+}
 COMMENT_LANGUAGE = "eng"
 
 
@@ -111,6 +116,7 @@ class ConversionService:
         self.ffmpeg_resolution = resolve_executable("ffmpeg", ffmpeg_path)
         self.full_ffmpeg_path = self.ffmpeg_resolution.path
         self.log_callback = log_callback
+        self._ffmpeg_encoders: set[str] | None = None
 
     def _emit(self, message: str) -> None:
         logger.info(message)
@@ -245,12 +251,12 @@ class ConversionService:
                 raise ValueError(
                     f"MP3 不支持原样保留 {sample_rate} Hz 采样率，请改用 FLAC。"
                 )
+            mp3_encoder, mp3_encoder_args = self._select_mp3_encoder()
             command.extend(
                 [
                     "-c:a",
-                    "libmp3lame",
-                    "-q:a",
-                    "0",
+                    mp3_encoder,
+                    *mp3_encoder_args,
                     "-ar",
                     str(sample_rate),
                     "-id3v2_version",
@@ -262,6 +268,44 @@ class ConversionService:
         if process.returncode != 0:
             stderr = (process.stderr or "").strip()
             raise RuntimeError(stderr or "ffmpeg 转换失败。")
+
+    def _available_ffmpeg_encoders(self) -> set[str]:
+        if self._ffmpeg_encoders is not None:
+            return self._ffmpeg_encoders
+
+        encoders: set[str] = set()
+        if not self.full_ffmpeg_path:
+            self._ffmpeg_encoders = encoders
+            return encoders
+
+        process = subprocess.run(
+            [self.full_ffmpeg_path, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        output = "\n".join(part for part in (process.stdout, process.stderr) if part)
+        for line in output.splitlines():
+            parts = line.strip().split()
+            if len(parts) < 2 or len(parts[0]) != 6:
+                continue
+            if not set(parts[0]).issubset(FFMPEG_ENCODER_FLAG_CHARS):
+                continue
+            encoders.add(parts[1])
+
+        self._ffmpeg_encoders = encoders
+        return encoders
+
+    def _select_mp3_encoder(self) -> tuple[str, list[str]]:
+        available_encoders = self._available_ffmpeg_encoders()
+        if not available_encoders:
+            return "libmp3lame", list(MP3_ENCODER_OPTIONS["libmp3lame"])
+
+        for encoder_name in ("libmp3lame", "mp3_mf"):
+            if encoder_name in available_encoders:
+                return encoder_name, list(MP3_ENCODER_OPTIONS[encoder_name])
+
+        raise RuntimeError("当前 ffmpeg 不包含可用的 MP3 编码器（需要 libmp3lame 或 mp3_mf）。")
 
     def _read_metadata(self, source_path: Path) -> NormalizedTags:
         audio = File(source_path)
