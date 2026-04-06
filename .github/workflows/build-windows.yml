@@ -3,16 +3,16 @@ name: Build Windows Desktop App
 on:
   workflow_dispatch:
   push:
-    paths:
-      - ".github/workflows/build-windows.yml"
-      - "Apple Music Downloader Windows.spec"
-      - "gamdl/**"
-      - "pyproject.toml"
-      - "tests/**"
+    branches:
+      - main
+    tags:
+      - "v*"
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -36,19 +36,31 @@ jobs:
       - name: Run desktop tests
         run: uv run python -m unittest discover -s tests
 
-      - name: Bundle ffmpeg.exe for Windows package
+      - name: Prepare ffmpeg bundle for Windows package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path assets/windows | Out-Null
-          $ffmpeg = Get-ChildItem 'C:\ProgramData\chocolatey\lib\ffmpeg\tools' -Filter ffmpeg.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $ffmpeg) { throw 'Unable to locate real ffmpeg.exe after Chocolatey install.' }
-          Copy-Item $ffmpeg assets/windows/ffmpeg.exe -Force
+          powershell -ExecutionPolicy Bypass -File .\scripts\prepare-windows-ffmpeg.ps1
 
       - name: Build Windows launcher
         run: uv run pyinstaller --noconfirm "Apple Music Downloader Windows.spec"
 
-      - name: Upload artifact
+      - name: Create release zip
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path 'dist/Apple Music Downloader Windows\*' `
+            -DestinationPath 'dist/apple-music-downloader-windows.zip' `
+            -Force
+
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: apple-music-downloader-windows
-          path: dist/Apple Music Downloader Windows
+          path: dist/apple-music-downloader-windows.zip
+
+      - name: Publish GitHub release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/apple-music-downloader-windows.zip
+          generate_release_notes: true
