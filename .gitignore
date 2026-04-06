@@ -6,6 +6,7 @@ __pycache__
 !.python-version
 !pyproject.toml
 !README.md
+!README.zh-CN.md
 !CHANGELOG.md
 !docs/
 !docs/*.md
