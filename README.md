@@ -1,5 +1,7 @@
 # Apple Music Downloader Windows
 
+[English](README.md) | [Chinese](README.zh-CN.md)
+
 [![Windows Build](https://github.com/qinghuidaqzp/apple-music-download-windows-/actions/workflows/build-windows.yml/badge.svg)](https://github.com/qinghuidaqzp/apple-music-download-windows-/actions/workflows/build-windows.yml)
 [![License](https://img.shields.io/github/license/qinghuidaqzp/apple-music-download-windows-)](https://github.com/qinghuidaqzp/apple-music-download-windows-/blob/main/LICENSE)
 
